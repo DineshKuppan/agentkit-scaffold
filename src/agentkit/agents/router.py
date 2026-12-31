@@ -55,11 +55,17 @@ def build_router(model, store, mcp_target, mcp_tools, s):
         out = await agent.ainvoke({"messages": messages})
         return {"answer": out["messages"][-1].text}
 
+    def classify(state: State):
+        return {"route": pick_route(state["message"], s.route_mode)}
+
     graph = StateGraph(State)
-    graph.add_node("classify", lambda st: {"route": pick_route(st["message"], s.route_mode)})
+    graph.add_node("classify", classify)
     for name, node in [("direct", direct), ("rag", rag), ("tool", tool), ("agent", run_agent)]:
         graph.add_node(name, node)
         graph.add_edge(name, END)
     graph.add_edge(START, "classify")
-    graph.add_conditional_edges("classify", lambda st: st["route"], ["direct", "rag", "tool", "agent"])
+    def chosen(state: State):
+        return state["route"]
+
+    graph.add_conditional_edges("classify", chosen, ["direct", "rag", "tool", "agent"])
     return graph.compile()

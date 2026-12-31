@@ -190,7 +190,15 @@ No server yet? You can run a dev server natively instead of in Docker: `temporal
 PHOENIX_ENDPOINT=http://localhost:6006/v1/traces
 ```
 
-Traces show under the project **agentkit**. Leave the value empty to turn tracing off.
+Leave the value empty to turn tracing off. Each process reports to Phoenix itself:
+
+| Process | Phoenix project | What it reports |
+|---|---|---|
+| API | **agentkit** | one trace per chat turn, plus one `startup` trace |
+| MCP server | **agentkit** | its side of each tool call, inside the caller's turn trace |
+| Ingest worker | **agentkit-ingest** | one trace per run: workflow, activity, then `index_file` and `embed` per changed file |
+
+Turns are grouped by `session_id` in the **Sessions** tab. Restart all three processes after changing `PHOENIX_ENDPOINT`.
 
 ### B2. Start only the missing services from Compose
 
@@ -319,7 +327,26 @@ chat 'Where is order 4821?'                      # route: tool
 chat 'My order 4821 is late. What can you do?'   # route: agent
 ```
 
-Set `ROUTE_MODE=direct|rag|tool|agent` to force one path. If tracing is on, open http://localhost:6006 and look at the **agentkit** project.
+Set `ROUTE_MODE=direct|rag|tool|agent` to force one path.
+
+### Follow a conversation in Phoenix
+
+Open http://localhost:6006, project **agentkit**:
+
+- **Sessions** tab: one row per `session_id`, with its turns in order, first input, last output and token total.
+- **Traces**: one per turn. The root span (`POST /chat`) holds the message, the answer, and `metadata` with `turn` and `route`. The route is also a tag.
+  - `rag` and the agent's `search_docs` contain a `retrieve` span listing the passages, their source and score.
+  - Tool calls show the client span and the MCP server's span in the same trace.
+- Filter traces with `metadata['route'] == 'agent'` or `session_id == 'trace-demo'`.
+
+Every `/chat` response carries an `X-Trace-Id` header, so a reported answer can be found again:
+
+```bash
+curl -si localhost:8000/chat -H 'content-type: application/json' \
+  -d '{"session_id":"s1","message":"Where is order 4821?"}' | grep -i x-trace-id
+```
+
+To clear the traces, delete the project (Phoenix recreates it on the next span): `curl -X DELETE localhost:6006/v1/projects/agentkit`.
 
 ## Troubleshooting
 

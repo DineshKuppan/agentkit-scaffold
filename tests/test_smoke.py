@@ -1,6 +1,8 @@
 import asyncio
+import json
 
 from fastapi.testclient import TestClient
+from fastmcp import Client
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -112,6 +114,7 @@ def test_api(monkeypatch):
         return await real_load(mcp)
 
     monkeypatch.setattr(main, "settings", lambda: s)
+    monkeypatch.setattr(main, "mcp_client", lambda _: Client(mcp))
     monkeypatch.setattr(main, "load_tools", tools)
     model = FakeModel()
     monkeypatch.setattr(main, "chat_model", lambda _: model)
@@ -121,3 +124,62 @@ def test_api(monkeypatch):
         assert reply.json() == {"route": "direct", "answer": "ok"}
         client.post("/chat", json={"session_id": "s1", "message": "again"})
         assert model.seen == 3  # previous question, previous answer, new question
+
+
+def test_one_trace_per_turn_grouped_by_session(monkeypatch):
+    """Each turn is one trace whose root carries the session; RAG records its documents."""
+    from openinference.instrumentation.langchain import LangChainInstrumentor
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    import agentkit.api.main as main
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)  # global, so FastMCP and agentkit spans land here
+    LangChainInstrumentor().instrument(tracer_provider=provider)
+    try:
+        s = Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:")
+        docs = store()
+        docs.upsert("returns.md", chunk("# Returns\nEarbuds: 7 days.", "returns.md"))
+        monkeypatch.setattr(main, "settings", lambda: s)
+        monkeypatch.setattr(main, "mcp_client", lambda _: Client(mcp))
+        monkeypatch.setattr(main, "chat_model", lambda _: FakeModel())
+        monkeypatch.setattr(main, "default_store", lambda _: docs)
+        with TestClient(main.app) as client:
+            exporter.clear()  # drop startup spans
+            replies = [client.post("/chat", json={"session_id": "s1", "message": m})
+                       for m in ["hello", "return policy?", "where is order 4821"]]
+    finally:
+        LangChainInstrumentor().uninstrument()
+
+    spans = exporter.get_finished_spans()
+    by_trace = {}
+    for sp in spans:
+        by_trace.setdefault(sp.context.trace_id, []).append(sp)
+    assert len(by_trace) == 3  # one per turn, nothing orphaned
+
+    roots = [sp for sp in spans if sp.parent is None]
+    assert [r.name for r in roots] == ["POST /chat"] * 3  # FastAPI's server span is the turn
+    assert all(r.attributes["openinference.span.kind"] == "CHAIN" for r in roots)
+    assert [r.attributes["input.value"] for r in roots] == ["hello", "return policy?",
+                                                             "where is order 4821"]
+    assert all(r.attributes["output.value"] for r in roots)
+    assert [r.attributes["session.id"] for r in roots] == ["s1"] * 3
+    assert [r.attributes["tag.tags"] for r in roots] == [("direct",), ("rag",), ("tool",)]
+    assert [json.loads(r.attributes["metadata"])["turn"] for r in roots] == [1, 2, 3]
+    for reply, root in zip(replies, roots):
+        assert reply.headers["x-trace-id"] == format(root.context.trace_id, "032x")
+
+    # Every OpenInference span from LangChain inherits the session.
+    langchain = [sp for sp in spans if sp.attributes.get("openinference.span.kind")
+                 and sp.parent is not None and sp.name not in {"retrieve", "embed"}]
+    assert langchain and all(sp.attributes.get("session.id") == "s1" for sp in langchain)
+
+    retrieve = [sp for sp in spans if sp.name == "retrieve"]
+    assert len(retrieve) == 1
+    assert "Earbuds" in retrieve[0].attributes["retrieval.documents.0.document.content"]
+    assert retrieve[0].attributes["retrieval.documents.0.document.score"] is not None

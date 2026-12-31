@@ -6,30 +6,41 @@ from temporalio import activity, workflow
 from temporalio.client import (Client, Schedule, ScheduleActionStartWorkflow,
                                ScheduleAlreadyRunningError, ScheduleSpec)
 from temporalio.common import RetryPolicy
+from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.worker import Worker
 
 with workflow.unsafe.imports_passed_through():
+    from openinference.semconv.trace import OpenInferenceSpanKindValues as Kind
+
     from ..connectors.base import FolderConnector, digest
     from ..db.models import IngestCursor, connect
     from ..rag.chunking import chunk
     from ..rag.store import default_store
     from ..settings import settings
+    from ..tracing import setup_tracing, span
 
 QUEUE = "ingest"
 
 
 async def ingest(connector, store, sessions, strategy="auto") -> int:
     """Index new or changed documents. The cursor is saved after the upsert succeeds."""
-    changed = 0
-    for source, text in connector.documents():
-        async with sessions() as db:
-            row = await db.get(IngestCursor, source)
-            if row and row.content_hash == digest(text):
-                continue
-            await asyncio.to_thread(store.upsert, source, chunk(text, source, strategy))
-            await db.merge(IngestCursor(source=source, content_hash=digest(text)))
-            await db.commit()
-            changed += 1
+    changed = seen = 0
+    with span("ingest", Kind.CHAIN, **{"ingest.chunker": strategy}) as run:
+        for source, text in connector.documents():
+            seen += 1
+            async with sessions() as db:
+                row = await db.get(IngestCursor, source)
+                if row and row.content_hash == digest(text):
+                    continue
+                with span("index_file", Kind.CHAIN, **{"input.value": source}) as file:
+                    chunks = chunk(text, source, strategy)
+                    file.set_attribute("ingest.chunks", len(chunks))
+                    await asyncio.to_thread(store.upsert, source, chunks)
+                await db.merge(IngestCursor(source=source, content_hash=digest(text)))
+                await db.commit()
+                changed += 1
+        run.set_attribute("ingest.files_seen", seen)
+        run.set_attribute("output.value", f"{changed} of {seen} files re-indexed")
     return changed
 
 
@@ -52,7 +63,12 @@ class IngestWorkflow:
 
 
 async def main():
-    client = await Client.connect(settings().temporal_address)
+    s = settings()
+    # Ingestion gets its own Phoenix project, so background runs don't mix with chat sessions.
+    setup_tracing(s.phoenix_endpoint, project="agentkit-ingest", langchain=False)
+    # Schedule-started runs have no client span, so create workflow spans anyway.
+    interceptor = TracingInterceptor(always_create_workflow_spans=True)
+    client = await Client.connect(s.temporal_address, interceptors=[interceptor])
     schedule = Schedule(
         action=ScheduleActionStartWorkflow(IngestWorkflow.run, "docs", id="ingest-docs",
                                            task_queue=QUEUE),
