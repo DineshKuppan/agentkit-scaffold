@@ -69,4 +69,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    # Under `python -m` this file is __main__, which Temporal's sandbox cannot re-import
+    # (its relative imports fail). Run the copy imported under its package name instead.
+    from agentkit.workflows.ingest import main as package_main
+
+    asyncio.run(package_main())

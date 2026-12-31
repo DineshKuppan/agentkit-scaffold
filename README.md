@@ -26,7 +26,7 @@ Python, uv, FastAPI, FastMCP, LangChain, LangGraph, LlamaIndex, Qdrant, PostgreS
  
 ## Quick start
  
-You need Docker with Compose.
+You need Docker with Compose. For step-by-step setup, running locally with `uv`, and reusing Ollama, Qdrant, PostgreSQL, Temporal or Phoenix you already run, see [SETUP.md](SETUP.md).
  
 ```bash
 git clone https://github.com/<owner>/agentkit-scaffold.git

@@ -16,6 +16,8 @@ uv run pytest tests/test_smoke.py::test_api   # a single test
 
 No linter or formatter is configured.
 
+`uv run python scripts/check_services.py` reports which backing services (from `.env`) are reachable and which existing Docker containers could be reused. `SETUP.md` covers the three run modes: all in Compose, app on host with `compose.ports.yaml`, and app in Compose against existing services with `compose.external.yaml`.
+
 Full stack (Docker Compose, local only; ports bound to 127.0.0.1):
 
 ```bash

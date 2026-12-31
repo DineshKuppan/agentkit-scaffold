@@ -1,0 +1,12 @@
+# Publish the infrastructure ports on 127.0.0.1 so agentkit can run on the host with `uv run`.
+# Use with: docker compose -f compose.yaml -f compose.ports.yaml up -d <services...>
+# Start only the services you don't already have; a port already in use makes that service fail.
+services:
+  postgres:
+    ports: ["127.0.0.1:${PG_HOST_PORT:-5432}:5432"]
+  qdrant:
+    ports: ["127.0.0.1:${QDRANT_HOST_PORT:-6333}:6333"]
+  ollama:
+    ports: ["127.0.0.1:${OLLAMA_HOST_PORT:-11434}:11434"]
+  temporal:
+    ports: ["127.0.0.1:${TEMPORAL_HOST_PORT:-7233}:7233"]  # the UI on 8233 is already published
