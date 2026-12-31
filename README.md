@@ -1,5 +1,7 @@
 # agentkit-scaffold
  
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+ 
 A reference Python scaffold that answers a chat request by one of four paths: direct LLM call, RAG, MCP tool call, or a ReAct agent. It is the companion code for Part 2 of the series *LLM, RAG, Tool or Agent?*
  
 > **Status:** learning scaffold, not production ready. The tests pass with fake models and in-memory stores. The Docker stack has not yet been verified end to end.
@@ -29,7 +31,7 @@ Python, uv, FastAPI, FastMCP, LangChain, LangGraph, LlamaIndex, Qdrant, PostgreS
 You need Docker with Compose. For step-by-step setup, running locally with `uv`, and reusing Ollama, Qdrant, PostgreSQL, Temporal or Phoenix you already run, see [SETUP.md](SETUP.md).
  
 ```bash
-git clone https://github.com/<owner>/agentkit-scaffold.git
+git clone https://github.com/DineshKuppan/agentkit-scaffold.git
 cd agentkit-scaffold
 cp .env.example .env
 docker compose up -d --build
@@ -130,3 +132,10 @@ Traces: http://localhost:6006 (one trace per chat turn, grouped by `session_id` 
 - Container images are not pinned to versions.
 - Add an approval step before adding any tool that changes data.
  
+## License
+ 
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Dinesh.
+ 
+You may use, copy, modify, merge, publish, distribute, sublicense and sell copies of the software, provided the copyright notice and permission notice are included in all copies or substantial portions of it. The software is provided "as is", without warranty of any kind.
+ 
+Source: https://github.com/DineshKuppan/agentkit-scaffold
