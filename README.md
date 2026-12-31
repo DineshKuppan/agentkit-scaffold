@@ -52,11 +52,22 @@ curl -s localhost:8000/chat -H 'content-type: application/json' \
 | Path | Sample message |
 |---|---|
 | Direct | `Make this polite: I want my money now.` |
-| RAG | `What is the return window for earbuds?` |
+| RAG | `What is the return window for earbuds?` or `How long does standard shipping take?` |
 | Tool | `Where is order 4821?` |
 | Agent | `My order 4821 is late. What can you do?` |
  
-The response has two fields, `route` and `answer`. The order data is a built-in sample.
+The response has two fields, `route` and `answer`. The order data and the documents in `docs/` (returns, shipping) are built-in samples.
+ 
+The router picks a path with keyword rules in `agents/router.py`, checked in this order:
+ 
+| Rule | Path |
+|---|---|
+| `late`, `refund`, `charged`, `fix`, `cancel` | Agent |
+| `where is` or `status of` followed by `order <number>` | Tool |
+| `return`, `warranty`, `policy`, `shipping` | RAG |
+| anything else | Direct |
+ 
+A question that matches no keyword goes to the direct path, even when a document covers it, so the model answers without the documents. `ROUTE_MODE` forces one path.
  
 ## Configuration
  
@@ -99,6 +110,7 @@ docs/             sample documents to index
 - **New LLM provider:** register a function in `providers/llm.py`.
 - **New tool:** add an `@mcp.tool` function in `tools/mcp_server.py`. The agent picks it up after a restart.
 - **New data source:** write a class with a `documents()` method and use it in `ingest_folder`.
+- **New document topic:** add a file to `docs/`, then add its keyword to the RAG rule in `agents/router.py`.
 - **New path:** add a node in `agents/router.py`.
  
 ## Development
@@ -108,7 +120,7 @@ uv sync
 uv run pytest      # no services needed
 ```
  
-Traces: http://localhost:6006. Workflows: http://localhost:8233.
+Traces: http://localhost:6006 (one trace per chat turn, grouped by `session_id` in the Sessions tab; see [SETUP.md](SETUP.md)). Workflows: http://localhost:8233.
  
 ## Known limits
  

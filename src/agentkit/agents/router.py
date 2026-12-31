@@ -25,7 +25,7 @@ def pick_route(message: str, mode: str = "auto") -> str:
         return "agent"
     if ORDER.search(message):
         return "tool"
-    if re.search(r"\b(return|warranty|policy)\b", text):
+    if re.search(r"\b(return|warranty|policy|shipping)\b", text):
         return "rag"
     return "direct"
 

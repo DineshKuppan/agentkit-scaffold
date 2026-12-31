@@ -52,6 +52,7 @@ def store():
 def test_routes():
     assert pick_route("Make this polite") == "direct"
     assert pick_route("What is the return window?") == "rag"
+    assert pick_route("How long does standard shipping take?") == "rag"
     assert pick_route("Where is order 4821?") == "tool"
     assert pick_route("My order is late, fix it") == "agent"
 
