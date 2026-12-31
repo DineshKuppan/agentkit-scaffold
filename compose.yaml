@@ -1,0 +1,51 @@
+# Local development only. Published ports are bound to 127.0.0.1.
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    OLLAMA_BASE_URL: http://ollama:11434
+    QDRANT_URL: http://qdrant:6333
+    DATABASE_URL: postgresql+asyncpg://app:app@postgres:5432/app
+    MCP_URL: http://mcp:6000/mcp
+    TEMPORAL_ADDRESS: temporal:7233
+    PHOENIX_ENDPOINT: http://phoenix:6006/v1/traces
+
+services:
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_started}
+      mcp: {condition: service_started}
+    restart: on-failure
+  mcp:
+    <<: *app
+    command: ["python", "-m", "agentkit.tools.mcp_server"]
+  worker:
+    <<: *app
+    command: ["python", "-m", "agentkit.workflows.ingest"]
+    volumes: ["./docs:/app/docs:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: on-failure
+  postgres:
+    image: postgres:17
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U app"], interval: 5s, retries: 10}
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes: ["qdrant:/qdrant/storage"]
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0"]
+    ports: ["127.0.0.1:8233:8233"]
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    ports: ["127.0.0.1:6006:6006"]
+  ollama:
+    image: ollama/ollama:latest
+    volumes: ["ollama:/root/.ollama"]
+
+volumes: {pg: {}, qdrant: {}, ollama: {}}
